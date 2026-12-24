@@ -1,0 +1,9 @@
+id,name,zone,verdict,execution_manual,vision_manual,license,audit,sla,api,mpc,multichain,policy,pqc
+bitgo,BitGo,leaders,buy,4.9,4.4,5.0,5.0,4.8,4.8,4.3,4.8,4.4,4.0
+fireblocks,Fireblocks,leaders,buy,4.8,4.7,4.3,5.0,4.9,5.0,4.9,4.9,4.8,4.0
+coinbase-custody,Coinbase Custody,leaders,buy,4.7,3.9,4.6,5.0,4.8,4.2,3.6,4.4,4.2,3.6
+anchorage,Anchorage Digital,leaders,buy,4.5,3.6,5.0,4.8,4.0,3.9,3.5,3.6,4.0,3.5
+ledger-enterprise,Ledger Enterprise,leaders,buy,4.0,4.1,3.0,4.6,4.4,4.2,4.0,4.2,4.2,4.1
+komainu,Komainu,leaders,buy,3.9,3.5,4.0,4.0,3.8,3.6,3.5,3.6,3.4,3.5
+dfns,Dfns,leaders,hold,3.6,4.5,2.2,4.0,3.9,4.6,5.0,4.2,4.5,3.9
+fordefi,Fordefi,visionaries,hold,3.4,4.6,2.0,4.2,3.6,4.3,4.6,4.8,4.8,4.2

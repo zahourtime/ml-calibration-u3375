@@ -1,0 +1,1156 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Метрики качества, калибровка и выбор модели — ИТМО U3375</title>
+
+<!-- Montserrat (Cyrillic + Latin) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@200;300;400;500;600&display=swap" rel="stylesheet">
+
+<!-- KaTeX for LaTeX formulas -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous"></script>
+
+<style>
+  :root {
+    --black: #000000;
+    --bg: #050608;
+    --surface: #0A0C10;
+    --white: #FFFFFF;
+    --soft: #C6CCD4;
+    --gray: #8A9099;
+    --dim: #5A606B;
+    --blue-dark: #2B5B8C;
+    --blue: #4A90D9;
+    --blue-light: #89C0EF;
+    --blue-ice: #BFE3FF;
+    --hairline: rgba(255, 255, 255, 0.08);
+    --hairline-soft: rgba(255, 255, 255, 0.07);
+    --font-sans: "Montserrat", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #000000;
+    color: var(--white);
+    font-family: var(--font-sans);
+    font-weight: 300;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #stage-wrap {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: #000000;
+  }
+
+  #deck {
+    position: relative;
+    width: 1280px; height: 720px;
+    transform-origin: center center;
+    background: var(--black);
+    overflow: hidden;
+  }
+
+  .slide {
+    position: absolute; inset: 0;
+    width: 1280px; height: 720px;
+    padding: 84px 68px 60px;
+    background: var(--bg);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.32s ease;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .slide.pure-black { background: var(--black); }
+  .slide.active { opacity: 1; pointer-events: auto; z-index: 2; }
+
+  /* Single quiet top-left section caption (11px, sentence case, gray) */
+  .section-label {
+    position: absolute;
+    top: 32px; left: 68px;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    color: var(--gray);
+    z-index: 10;
+  }
+
+  /* Three reference light patterns */
+  .light-diagonal {
+    position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(ellipse 68% 62% at 72% 16%, rgba(191, 227, 255, 0.56) 0%, rgba(105, 168, 224, 0.36) 28%, rgba(40, 86, 134, 0.16) 54%, transparent 78%),
+      linear-gradient(128deg, rgba(0,0,0,0.92) 14%, rgba(74, 144, 217, 0.24) 50%, rgba(191, 227, 255, 0.14) 68%, rgba(0,0,0,0.96) 94%);
+  }
+
+  .light-top {
+    position: absolute; top: 0; left: 0; right: 0; height: 220px; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(ellipse 58% 95% at 62% -18%, rgba(191, 227, 255, 0.42) 0%, rgba(74, 144, 217, 0.22) 38%, rgba(20, 48, 78, 0.06) 66%, transparent 86%),
+      linear-gradient(180deg, rgba(74, 144, 217, 0.14) 0%, rgba(0,0,0,0) 100%);
+  }
+
+  .split-left-light {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
+    pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(ellipse 105% 68% at 44% 10%, rgba(191, 227, 255, 0.52) 0%, rgba(74, 144, 217, 0.30) 40%, rgba(15, 36, 58, 0.14) 72%, rgba(5, 6, 8, 0) 96%),
+      linear-gradient(180deg, rgba(74, 144, 217, 0.20) 0%, rgba(5, 6, 8, 0.96) 92%);
+  }
+  .slide.left-panel { padding: 0; flex-direction: row; }
+  .left-col {
+    position: relative; z-index: 2;
+    width: 40%; height: 100%;
+    padding: 84px 48px 60px 68px;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .right-col {
+    position: relative; z-index: 2;
+    width: 60%; height: 100%;
+    padding: 68px 68px 56px 52px;
+    background: var(--bg);
+    display: flex; flex-direction: column; justify-content: center;
+    gap: 14px;
+  }
+
+  .slide > *:not(.section-label):not(.light-diagonal):not(.light-top):not(.split-left-light):not(.bg-art):not(.concentric-wrap) {
+    position: relative;
+    z-index: 2;
+  }
+
+  /* 3D art seamlessly integrated into pure black */
+  .bg-art {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .bg-art.cubes {
+    opacity: 0.9;
+    mask-image: linear-gradient(90deg, transparent 28%, black 58%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 28%, black 58%);
+  }
+  .bg-art.ring {
+    opacity: 0.58;
+    object-position: right center;
+    mask-image: linear-gradient(90deg, transparent 34%, black 66%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 34%, black 66%);
+  }
+
+  /* Typography — Montserrat */
+  h1.title-hero {
+    font-size: 54px;
+    font-weight: 300;
+    line-height: 1.12;
+    letter-spacing: -0.024em;
+    color: var(--white);
+  }
+  h2.title {
+    font-size: 35px;
+    font-weight: 300;
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+    color: var(--white);
+  }
+  h2.title-lg {
+    font-size: 38px;
+    font-weight: 300;
+    line-height: 1.16;
+    letter-spacing: -0.022em;
+    color: var(--white);
+  }
+  .subtitle {
+    font-size: 15px;
+    font-weight: 300;
+    line-height: 1.55;
+    color: var(--gray);
+  }
+  .note-text {
+    font-size: 13px;
+    font-weight: 300;
+    line-height: 1.55;
+    color: var(--gray);
+  }
+
+  /* KaTeX integration */
+  .katex {
+    font-size: 1.04em;
+    color: inherit;
+  }
+  .math {
+    font-size: 19px;
+    font-weight: 300;
+    color: var(--blue-ice);
+    line-height: 1.5;
+  }
+  .math .katex { font-size: 1.12em; }
+  .math.lg { font-size: 24px; color: var(--white); }
+  .math.lg .katex { font-size: 1.24em; }
+  .math .katex-display { text-align: left; margin: 0; }
+  .math .katex-display > .katex { text-align: left; }
+  .math.sm { font-size: 14px; color: var(--blue-ice); }
+  .math.sm .katex { font-size: 1.06em; }
+  .formula-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 26px;
+    color: var(--soft);
+    font-size: 13.5px;
+  }
+  .formula-stack .katex { font-size: 1.06em; }
+
+
+
+  /* Full-height balanced layout for Slide 4 */
+  .s4-grid {
+    flex: 1;
+    margin-top: 44px;
+    display: grid;
+    grid-template-columns: 1.05fr 0.95fr;
+    gap: 64px;
+    align-items: stretch;
+  }
+  .s4-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  table.minimal.s4-table {
+    font-size: 14.5px;
+  }
+  table.minimal.s4-table th {
+    font-size: 12.5px;
+    padding: 16px 14px;
+  }
+  table.minimal.s4-table td {
+    padding: 18px 14px;
+  }
+  .s4-formulas {
+    border-top: 1px solid var(--hairline);
+    padding-top: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    color: var(--soft);
+    font-size: 15px;
+  }
+  .s4-formulas .katex { font-size: 1.08em; }
+  .s4-threshold-box {
+    background: linear-gradient(135deg, rgba(18, 28, 42, 0.55) 0%, rgba(10, 12, 16, 0.92) 70%);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 28px 30px;
+  }
+  .s4-profiles {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  .s4-profile {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 24px 20px;
+    min-height: 158px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  /* Horizontal editorial rows without dead void (Slide 5) */
+  .metric-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin: auto 0;
+  }
+  .metric-row {
+    background: linear-gradient(90deg, rgba(16, 22, 32, 0.72) 0%, rgba(10, 12, 16, 0.96) 45%, rgba(10, 12, 16, 0.98) 100%);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 28px 34px;
+    display: grid;
+    grid-template-columns: 235px 455px 1fr;
+    gap: 34px;
+    align-items: center;
+  }
+  .metric-name {
+    font-size: 19px;
+    font-weight: 400;
+    color: var(--white);
+    letter-spacing: -0.015em;
+  }
+  .metric-tag {
+    font-size: 12.5px;
+    font-weight: 300;
+    color: var(--blue-light);
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .metric-formula {
+    font-size: 16px;
+    color: var(--blue-ice);
+    line-height: 1.4;
+  }
+  .metric-formula .katex {
+    font-size: 1.08em;
+  }
+  .metric-desc {
+    font-size: 13px;
+    font-weight: 300;
+    line-height: 1.58;
+    color: var(--gray);
+  }
+
+  /* Flat dark row / panel (no blur, no shadow) */
+  .flat-panel {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 20px 24px;
+  }
+  .flat-row {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    padding: 18px 24px;
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  .flat-row.wide-idx {
+    grid-template-columns: 92px 1fr;
+  }
+  .row-idx {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--blue-light);
+    padding-top: 2px;
+  }
+  .row-title {
+    font-size: 16px;
+    font-weight: 400;
+    color: var(--white);
+    margin-bottom: 5px;
+    letter-spacing: -0.01em;
+  }
+  .row-desc {
+    font-size: 13px;
+    font-weight: 300;
+    color: var(--gray);
+    line-height: 1.52;
+  }
+
+  /* Bare KPI numbers straight on black */
+  .kpi-val {
+    font-size: 50px;
+    font-weight: 300;
+    letter-spacing: -0.028em;
+    line-height: 1.04;
+    color: var(--white);
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-val.md { font-size: 36px; }
+  .kpi-cap {
+    font-size: 12.5px;
+    font-weight: 300;
+    line-height: 1.48;
+    color: var(--gray);
+    margin-top: 10px;
+  }
+
+  /* Borderless charts seamlessly on black */
+  .chart-bare {
+    width: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .chart-bare img {
+    width: 100%; height: auto;
+    max-height: 410px;
+    object-fit: contain;
+    display: block;
+  }
+
+  /* Clean layouts */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .grid-2x2 { display: grid; grid-template-columns: 1fr 1fr; gap: 42px 52px; }
+
+  /* Minimal hairline bullets (no glow, no borders) */
+  .plain-list { list-style: none; display: flex; flex-direction: column; gap: 18px; }
+  .plain-list li {
+    font-size: 14px; font-weight: 300; line-height: 1.55; color: var(--gray);
+    padding-left: 16px; position: relative;
+  }
+  .plain-list li::before {
+    content: ""; position: absolute; left: 0; top: 10px;
+    width: 5px; height: 1px; background: var(--blue-light);
+  }
+  .plain-list li strong { color: var(--white); font-weight: 500; }
+
+  /* Minimal table */
+  table.minimal {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+  }
+  table.minimal th {
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 400;
+    color: var(--gray);
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--hairline-soft);
+  }
+  table.minimal th:first-child, table.minimal td:first-child { text-align: left; }
+  table.minimal td {
+    text-align: center;
+    padding: 13.5px 12px;
+    color: var(--soft);
+    border-bottom: 1px solid var(--hairline-soft);
+  }
+  table.minimal tr:last-child td { border-bottom: none; }
+  table.minimal td:first-child { color: var(--gray); }
+
+  /* Single continuous rounded blue column for CV+-APS (Slide 13) */
+  .s1-table-wrap { position: relative; width: 100%; }
+  table.minimal.s1 { position: relative; z-index: 2; }
+  table.minimal.s1 th.col-hl { color: var(--white); font-weight: 500; border-bottom-color: rgba(191, 227, 255, 0.22); }
+  table.minimal.s1 td.col-hl { color: var(--white); font-weight: 400; border-bottom-color: rgba(191, 227, 255, 0.14); }
+  .col-slab {
+    position: absolute;
+    top: -6px; bottom: -6px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, rgba(116, 189, 248, 0.42) 0%, rgba(56, 120, 182, 0.28) 52%, rgba(28, 68, 110, 0.16) 100%);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* Huge cropped concentric circles (Slide 3) */
+  .concentric-wrap {
+    position: absolute;
+    top: 50%; right: -135px;
+    width: 720px; height: 720px;
+    transform: translateY(-50%);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .orb {
+    position: absolute;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    border: 1px solid rgba(191, 227, 255, 0.10);
+  }
+  .orb-outer {
+    width: 720px; height: 720px; right: 0; top: 0;
+    padding-top: 70px; padding-right: 110px;
+    background: radial-gradient(circle at 42% 30%, rgba(74, 144, 217, 0.36) 0%, rgba(28, 66, 108, 0.28) 58%, rgba(8, 22, 38, 0.20) 100%);
+  }
+  .orb-mid {
+    width: 510px; height: 510px; right: 110px; bottom: 0;
+    padding-top: 66px;
+    background: radial-gradient(circle at 44% 28%, rgba(125, 190, 242, 0.42) 0%, rgba(44, 102, 160, 0.36) 60%, rgba(14, 38, 64, 0.26) 100%);
+  }
+  .orb-inner {
+    width: 300px; height: 300px; right: 215px; bottom: 0;
+    justify-content: center; padding: 0 28px 34px;
+    background: radial-gradient(circle at 44% 24%, rgba(191, 227, 255, 0.56) 0%, rgba(74, 144, 217, 0.46) 66%, rgba(28, 70, 112, 0.38) 100%);
+  }
+  .orb-num { font-size: 11px; font-weight: 400; color: rgba(255,255,255,0.68); margin-bottom: 6px; }
+  .orb-name { font-size: 20px; font-weight: 300; color: var(--white); letter-spacing: -0.015em; }
+  .orb-sub { font-size: 12px; font-weight: 300; color: rgba(255,255,255,0.74); margin-top: 6px; line-height: 1.45; max-width: 220px; }
+
+  /* Tall borderless dissolving gradient bars (Slide 15) */
+  .bars-stage {
+    display: flex;
+    align-items: flex-end;
+    gap: 28px;
+    height: 440px;
+    width: 100%;
+  }
+  .bar-item {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+  .bar-fill {
+    width: 100%;
+    border-radius: 6px 6px 0 0;
+    background: linear-gradient(180deg, #BFE3FF 0%, #6DAFE5 26%, rgba(42, 92, 143, 0.38) 66%, rgba(0, 0, 0, 0) 100%);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 24px;
+  }
+  .bar-number {
+    font-size: 30px;
+    font-weight: 400;
+    color: #05080D;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .bar-label {
+    font-size: 12px;
+    font-weight: 300;
+    color: var(--gray);
+    text-align: center;
+    margin-top: 14px;
+    line-height: 1.45;
+  }
+
+  /* Quiet minimal navigation controls */
+  #nav-ui {
+    position: fixed;
+    bottom: 20px; right: 28px;
+    display: flex; align-items: center; gap: 10px;
+    opacity: 0.28;
+    transition: opacity 0.22s ease;
+    z-index: 60;
+    font-size: 11px;
+    color: var(--gray);
+  }
+  #nav-ui:hover { opacity: 0.92; }
+  .nav-ctrl {
+    background: none; border: none; color: var(--soft);
+    font-family: var(--font-sans); font-size: 12px;
+    padding: 4px 6px; cursor: pointer;
+  }
+  .nav-ctrl:hover { color: var(--white); }
+
+  /* Thin progress line */
+  #progress {
+    position: fixed; bottom: 0; left: 0; right: 0; height: 1px;
+    background: rgba(255,255,255,0.06); z-index: 55;
+  }
+  #progress-fill {
+    height: 100%;
+    background: var(--blue-light);
+    transition: width 0.28s ease;
+  }
+
+  /* Overview grid */
+  #overview {
+    position: fixed; inset: 0;
+    background: rgba(0, 0, 0, 0.96);
+    z-index: 200;
+    padding: 44px 64px;
+    display: none;
+    overflow-y: auto;
+  }
+  #overview.open { display: block; }
+  #ov-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 24px; }
+  .ov-item {
+    background: var(--surface); border: 1px solid var(--hairline);
+    border-radius: 8px; padding: 16px; cursor: pointer;
+  }
+  .ov-item:hover, .ov-item.curr { border-color: var(--blue-light); }
+  .ov-num { font-size: 11px; color: var(--blue-light); }
+  .ov-ttl { font-size: 13px; color: var(--white); margin-top: 6px; line-height: 1.35; font-weight: 300; }
+
+  /* Print to exact 16:9 PDF */
+  @media print {
+    @page { size: 1280px 720px; margin: 0; }
+    html, body { width: 1280px; height: auto; overflow: visible; background: #000000; }
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    #stage-wrap { position: static; display: block; }
+    #deck { transform: none !important; width: 1280px; height: auto; overflow: visible; }
+    .slide {
+      position: relative !important; opacity: 1 !important; pointer-events: auto !important;
+      page-break-after: always; break-after: page;
+    }
+    #nav-ui, #progress, #overview { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage-wrap">
+  <div id="deck">
+
+    <!-- SLIDE 1: TITLE -->
+    <section class="slide pure-black active" data-title="Титул">
+      <div class="light-diagonal"></div>
+      <div class="section-label">ИТМО, U3375</div>
+      <div style="margin-top: auto; margin-bottom: 34px; max-width: 780px;">
+        <h1 class="title-hero">Метрики качества,<br>калибровка и выбор модели</h1>
+        <p class="subtitle" style="margin-top: 22px; max-width: 580px;">От порогов риска к адаптивным конформным множествам в продолжение проекта InDan</p>
+        <p class="note-text" style="margin-top: 40px; color: var(--dim);">
+          Александра Мохирева, Захар Березин<br>
+          Преподаватель: Карпычев А. В., 2026
+        </p>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: PROBLEM -->
+    <section class="slide pure-black" data-title="Постановка проблемы">
+      <div class="light-top"></div>
+      <img class="bg-art cubes" src="assets/hero_cubes.jpg" alt="">
+      <div class="section-label">Постановка проблемы</div>
+      <h2 class="title" style="max-width: 580px;">Сырой скор модели не равен решению</h2>
+      <div class="grid-2x2" style="max-width: 580px; margin-top: 80px;">
+        <div>
+          <div class="kpi-val">5:1</div>
+          <div class="kpi-cap">Цена пропуска дефолта<br>к ложной тревоге (German Credit)</div>
+        </div>
+        <div>
+          <div class="kpi-val">5.87</div>
+          <div class="kpi-cap">Log-loss GaussianNB<br>до калибровки (после — 0.58)</div>
+        </div>
+        <div>
+          <div class="kpi-val">+0.17</div>
+          <div class="kpi-cap">Смещение оценки точности<br>при выборе порога без Nested CV</div>
+        </div>
+        <div>
+          <div class="kpi-val">0.74</div>
+          <div class="kpi-cap">Покрытие редкого класса Bad<br>у HCC при общей цели 0.90</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: 3 LAYERS -->
+    <section class="slide pure-black" data-title="Архитектура">
+      <div class="section-label">Архитектура</div>
+      <div class="concentric-wrap">
+        <div class="orb orb-outer">
+          <div class="orb-num">03</div>
+          <div class="orb-name">Конформный контур</div>
+          <div class="orb-sub">APS / CV+-APS, гарантия $1 - \alpha$ и зона Hold</div>
+        </div>
+        <div class="orb orb-mid">
+          <div class="orb-num">02</div>
+          <div class="orb-name">Калибровка и Nested CV</div>
+          <div class="orb-sub">Platt, PAV, log-loss, Brier</div>
+        </div>
+        <div class="orb orb-inner">
+          <div class="orb-num">01</div>
+          <div class="orb-name">Метрика и порог</div>
+          <div class="orb-sub">ROC, PR, MCC, риск $t^*$</div>
+        </div>
+      </div>
+      <div style="margin-top: auto; margin-bottom: auto; max-width: 450px;">
+        <h2 class="title-lg">Три слоя оценки<br>поверх любой модели</h2>
+        <p class="subtitle" style="margin-top: 22px;">Один конвейер для LogReg, Random Forest, SVM и Naive Bayes с прямым переносом на профили CIO в InDan.</p>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: CONFUSION MATRIX & COST THRESHOLD -->
+    <section class="slide" data-title="Матрица ошибок">
+      <div class="section-label">Матрица ошибок</div>
+      <h2 class="title">Порог Байеса задает цену риска</h2>
+      <div class="s4-grid">
+        <div class="s4-col">
+          <table class="minimal s4-table">
+            <thead>
+              <tr><th>Факт \ Прогноз</th><th>$\hat{y} = 0$</th><th>$\hat{y} = 1$</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>$y = 0$ (норма)</td><td>$\mathrm{TN}\;(0)$</td><td>$\mathrm{FP}\;(c_{\mathrm{FP}})$</td></tr>
+              <tr><td>$y = 1$ (риск)</td><td>$\mathrm{FN}\;(c_{\mathrm{FN}})$</td><td>$\mathrm{TP}\;(0)$</td></tr>
+            </tbody>
+          </table>
+          <div class="s4-formulas">
+            <div>$\mathrm{Balanced\ Acc} = \dfrac{\mathrm{TPR} + \mathrm{TNR}}{2}$</div>
+            <div>$F_\beta = \dfrac{(1 + \beta^2)\, P \cdot R}{\beta^2 P + R}$</div>
+            <div>$\mathrm{MCC} = \dfrac{\mathrm{TP}\cdot\mathrm{TN} - \mathrm{FP}\cdot\mathrm{FN}}{\sqrt{(\mathrm{TP}+\mathrm{FP})(\mathrm{TP}+\mathrm{FN})(\mathrm{TN}+\mathrm{FP})(\mathrm{TN}+\mathrm{FN})}}$</div>
+          </div>
+        </div>
+        <div class="s4-col">
+          <div class="s4-threshold-box">
+            <div class="note-text" style="margin-bottom: 18px; color: var(--soft);">Оптимальный порог при $c_{\mathrm{TP}} = c_{\mathrm{TN}} = 0$</div>
+            <div class="math lg" style="font-size: 30px;">$$t^* = \frac{c_{\mathrm{FP}}}{c_{\mathrm{FP}} + c_{\mathrm{FN}}}$$</div>
+            <div class="note-text" style="margin-top: 20px;">Выбираем $\hat{y} = 1$, если $p(x)\,c_{\mathrm{FN}} \ge (1 - p(x))\,c_{\mathrm{FP}}$.</div>
+          </div>
+          <div class="s4-profiles">
+            <div class="s4-profile">
+              <div class="kpi-val md" style="font-size: 38px;">0.17</div>
+              <div class="kpi-cap" style="font-size: 12.5px; margin-top: 0;">Conservative<br>$c_{\mathrm{FN}} : c_{\mathrm{FP}} = 5 : 1$</div>
+            </div>
+            <div class="s4-profile">
+              <div class="kpi-val md" style="font-size: 38px;">0.33</div>
+              <div class="kpi-cap" style="font-size: 12.5px; margin-top: 0;">Moderate<br>$c_{\mathrm{FN}} : c_{\mathrm{FP}} = 2 : 1$</div>
+            </div>
+            <div class="s4-profile">
+              <div class="kpi-val md" style="font-size: 38px;">0.50</div>
+              <div class="kpi-cap" style="font-size: 12.5px; margin-top: 0;">Aggressive<br>$c_{\mathrm{FN}} : c_{\mathrm{FP}} = 1 : 1$</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: ROC / PR / PROPER SCORING RULES -->
+    <section class="slide pure-black" data-title="Кривые и потери">
+      <div class="light-top"></div>
+      <div class="section-label">Кривые и потери</div>
+      <h2 class="title">ROC, PR и строгая собственность потерь</h2>
+      <div class="metric-rows">
+        <div class="metric-row">
+          <div>
+            <div class="metric-name">ROC-AUC</div>
+            <div class="metric-tag">Инвариантна к $\pi$</div>
+          </div>
+          <div class="metric-formula">$\mathrm{AUC} = P(s^+ > s^-) + \tfrac{1}{2}\,P(s^+ = s^-)$</div>
+          <div class="metric-desc">Площадь трапециями совпадает со статистикой Манна—Уитни и не меняется при любом монотонном преобразовании скора.</div>
+        </div>
+        <div class="metric-row">
+          <div>
+            <div class="metric-name">PR-кривая</div>
+            <div class="metric-tag">Precision: 0.89 → 0.30</div>
+          </div>
+          <div class="metric-formula">$P = \dfrac{\pi\,\mathrm{TPR}}{\pi\,\mathrm{TPR} + (1 - \pi)\,\mathrm{FPR}}$</div>
+          <div class="metric-desc">При снижении доли класса $\pi$ с $0.50$ до $0.05$ ($\mathrm{TPR}=0.8$, $\mathrm{FPR}=0.1$) Precision падает втрое.</div>
+        </div>
+        <div class="metric-row">
+          <div>
+            <div class="metric-name">Log-loss и Brier</div>
+            <div class="metric-tag">Минимум при $q = p$</div>
+          </div>
+          <div class="metric-formula" style="font-size: 14.5px;">$\mathrm{BS} = \mathrm{reliability} - \mathrm{resolution} + \mathrm{uncertainty}$</div>
+          <div class="metric-desc">Строго собственные потери минимизируются на честных вероятностях; $\mathrm{ECE}$ не собственна (константа дает $0$).</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: CALIBRATION -->
+    <section class="slide left-panel" data-title="Калибровка">
+      <div class="split-left-light"></div>
+      <div class="section-label">Калибровка</div>
+      <div class="left-col">
+        <h2 class="title-lg">Калибровка:<br>Platt scaling и PAV</h2>
+        <p class="subtitle" style="margin-top: 20px;">Постобработка на отдельной выборке $D_{\mathrm{cal}}$</p>
+      </div>
+      <div class="right-col">
+        <div class="flat-row">
+          <div class="row-idx">01</div>
+          <div>
+            <div class="row-title">Platt scaling: $\hat{p} = \sigma(a \cdot s + b)$</div>
+            <div class="row-desc">Два параметра, выпуклая задача; метод Ньютона с гессианом $2 \times 2$ сходится за 5–10 итераций.</div>
+          </div>
+        </div>
+        <div class="flat-row">
+          <div class="row-idx">02</div>
+          <div>
+            <div class="row-title">Сглаживание целей</div>
+            <div class="row-desc">$t_+ = \dfrac{N_+ + 1}{N_+ + 2}$, $t_- = \dfrac{1}{N_- + 2}$ удерживают параметры конечными.</div>
+          </div>
+        </div>
+        <div class="flat-row">
+          <div class="row-idx">03</div>
+          <div>
+            <div class="row-title">Изотоническая регрессия (PAV)</div>
+            <div class="row-desc">Неубывающая аппроксимация за $O(m \log m)$ без гипотезы о сигмоидной форме.</div>
+          </div>
+        </div>
+        <div class="flat-row">
+          <div class="row-idx">04</div>
+          <div>
+            <div class="row-title">Выбор по размеру выборки</div>
+            <div class="row-desc">На сотнях объектов устойчивее Platt; на тысячах выигрывает гибкость PAV.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: MANUAL EXAMPLE 1 -->
+    <section class="slide" data-title="Пример 1">
+      <div class="section-label">Пример 1</div>
+      <h2 class="title">ROC неизменна, AP падает при дисбалансе</h2>
+      <div style="display:grid; grid-template-columns: 0.72fr 1.28fr; gap: 48px; align-items: center; margin-top: 40px; flex:1;">
+        <div style="display:flex; flex-direction:column; gap: 32px;">
+          <div>
+            <div class="kpi-val md">0.75</div>
+            <div class="kpi-cap">AUC двумя способами (трапеции и $12/16$ пар) на 8 объектах</div>
+          </div>
+          <div>
+            <div class="kpi-val md">0.83 → 0.67</div>
+            <div class="kpi-cap">Падение AP при сдвиге доли класса с 50% до 20%</div>
+          </div>
+          <div>
+            <div class="kpi-val md">0.88 → 0.38</div>
+            <div class="kpi-cap">Потери при переходе с порога $0.50$ на $1/6$ ($c_{\mathrm{FN}} = 5$)</div>
+          </div>
+        </div>
+        <div class="chart-bare"><img src="fig_dark/manual1_roc_pr.png" alt="ROC и PR пример 1"></div>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: MANUAL EXAMPLES 2 & 3 -->
+    <section class="slide" data-title="Примеры 2 и 3">
+      <div class="section-label">Примеры 2 и 3</div>
+      <h2 class="title">Шаг Ньютона и смещение выбора</h2>
+      <div class="grid-2" style="margin-top: 48px; gap: 64px; align-items: start;">
+        <div>
+          <div class="note-text" style="margin-bottom: 18px; color: var(--white);">Платт из $(0, 0)$, первый шаг: $\left(\tfrac{12}{13}, -\tfrac{2}{13}\right)$</div>
+          <table class="minimal">
+            <thead><tr><th>Итерация</th><th>$a$</th><th>$b$</th><th>Loss</th></tr></thead>
+            <tbody>
+              <tr><td>0</td><td>0.0000</td><td>0.0000</td><td>4.1589</td></tr>
+              <tr><td style="color:var(--blue-ice);">1 (Ньютон)</td><td style="color:var(--white);">0.9231</td><td style="color:var(--white);">−0.1538</td><td>2.8928</td></tr>
+              <tr><td>3</td><td>1.2948</td><td>−0.3155</td><td>2.8137</td></tr>
+              <tr><td>5</td><td>1.2983</td><td>−0.3177</td><td>2.8137</td></tr>
+              <tr><td>sklearn</td><td>1.2983</td><td>−0.3177</td><td>—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div class="note-text" style="margin-bottom: 18px; color: var(--white);">3-фолдовая стратифицированная CV ($n = 6$)</div>
+          <table class="minimal">
+            <thead><tr><th>Фолд</th><th>Выбран $t_k$</th><th>$\mathrm{Acc}_{\mathrm{train}}$</th><th>$\mathrm{Acc}_{\mathrm{val}}$</th></tr></thead>
+            <tbody>
+              <tr><td>$\{1, 5\}$</td><td>2.5</td><td>0.75</td><td>1.00</td></tr>
+              <tr><td>$\{2, 3\}$</td><td>4.5</td><td>1.00</td><td>0.50</td></tr>
+              <tr><td>$\{4, 6\}$</td><td>2.5</td><td>1.00</td><td>0.50</td></tr>
+            </tbody>
+          </table>
+          <div class="grid-2" style="margin-top: 40px; gap: 28px;">
+            <div>
+              <div class="kpi-val md">0.833</div>
+              <div class="kpi-cap">Лучший по сетке</div>
+            </div>
+            <div>
+              <div class="kpi-val md" style="color: var(--blue-ice);">0.667</div>
+              <div class="kpi-cap">Nested CV (+0.167)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: IMPLEMENTATION -->
+    <section class="slide left-panel" data-title="Реализация">
+      <div class="split-left-light"></div>
+      <div class="section-label">Реализация</div>
+      <div class="left-col">
+        <h2 class="title-lg">Реализация с нуля<br>на NumPy</h2>
+        <p class="subtitle" style="margin-top: 20px;">Сверка со scikit-learn на German Credit (RANDOM_STATE = 42)</p>
+      </div>
+      <div class="right-col">
+        <div class="flat-row wide-idx">
+          <div class="row-idx" style="font-size:14px; color:var(--white);">$1.1\cdot 10^{-16}$</div>
+          <div>
+            <div class="row-title">ROC-AUC (Манн—Уитни)</div>
+            <div class="row-desc">Полное совпадение с ранжированием и трапециями в scikit-learn.</div>
+          </div>
+        </div>
+        <div class="flat-row wide-idx">
+          <div class="row-idx" style="font-size:14px; color:var(--white);">$0.0$</div>
+          <div>
+            <div class="row-title">AP, log-loss, Brier и PAV</div>
+            <div class="row-desc">Нулевое расхождение на отложенной выборке German Credit.</div>
+          </div>
+        </div>
+        <div class="flat-row wide-idx">
+          <div class="row-idx" style="font-size:14px; color:var(--white);">$1.6\cdot 10^{-11}$</div>
+          <div>
+            <div class="row-title">Platt против LogReg ($C = 10^9$)</div>
+            <div class="row-desc">На GaussianNB наш Platt по логитам точнее sklearn ($0.5796$ против $0.5941$).</div>
+          </div>
+        </div>
+        <div class="flat-row wide-idx">
+          <div class="row-idx" style="font-size:15px; color:var(--blue-ice);">$2.7\times$</div>
+          <div>
+            <div class="row-title">Скорость PlattScaler</div>
+            <div class="row-desc">0.25 мс против 0.67 мс на 150 точках (стек PAV: 0.28 против 0.19 мс).</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: GERMAN CREDIT -->
+    <section class="slide pure-black" data-title="Эксперимент 1">
+      <div class="light-top"></div>
+      <div class="section-label">Эксперимент 1</div>
+      <h2 class="title">German Credit: калибровка и цена ошибок</h2>
+      <div class="grid-2" style="margin-top: 30px; gap: 28px;">
+        <div class="chart-bare"><img src="fig_dark/german_reliability.png" style="max-height: 288px;" alt="Диаграммы надежности"></div>
+        <div class="chart-bare"><img src="fig_dark/german_cost_threshold.png" style="max-height: 288px;" alt="Потери от порога"></div>
+      </div>
+      <div class="grid-3" style="margin-top: 42px; gap: 44px;">
+        <div>
+          <div class="kpi-val md" style="font-size: 30px;">0.872 → 0.580</div>
+          <div class="kpi-cap">Потери LogReg при переходе с порога $0.50$ на $1/6$</div>
+        </div>
+        <div>
+          <div class="kpi-val md" style="font-size: 30px;">5.871 → 0.580</div>
+          <div class="kpi-cap">Log-loss GaussianNB после масштабирования Платта</div>
+        </div>
+        <div>
+          <div class="kpi-val md" style="font-size: 30px;">0.530 → 1.058</div>
+          <div class="kpi-cap">Переобучение PAV на RandomForest ($n_{\mathrm{cal}} = 250$)</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 11: BANK MARKETING, SELECTION BIAS & INDAN -->
+    <section class="slide" data-title="Эксперимент 2">
+      <div class="section-label">Эксперимент 2</div>
+      <h2 class="title">Кроссовер Platt / PAV и смещение выбора</h2>
+      <div class="chart-bare" style="margin-top: 26px;">
+        <img src="fig_dark/bank_and_bias.png" style="max-height: 325px;" alt="Bank Marketing и смещение">
+      </div>
+      <div class="grid-3" style="margin-top: 38px; gap: 38px;">
+        <div style="border-top: 1px solid var(--hairline); padding-top: 16px;">
+          <div style="font-size: 13.5px; font-weight: 400; color: var(--white); margin-bottom: 6px;">Bank Marketing</div>
+          <div class="note-text" style="font-size: 12px;">Кроссовер Platt и PAV при $n_{\mathrm{cal}} \approx 1000\text{–}2500$ (без duration, $\pi = 11.7\%$).</div>
+        </div>
+        <div style="border-top: 1px solid var(--hairline); padding-top: 16px;">
+          <div style="font-size: 13.5px; font-weight: 400; color: var(--white); margin-bottom: 6px;">Nested $5 \times 3$ CV</div>
+          <div class="note-text" style="font-size: 12px;">Сдвиг $+0.0105$ при $n = 250$; на 500 шумовых моделях $\max\mathrm{AUC} = 0.673$.</div>
+        </div>
+        <div style="border-top: 1px solid var(--hairline); padding-top: 16px;">
+          <div style="font-size: 13.5px; font-weight: 400; color: var(--white); margin-bottom: 6px;">Перенос на InDan</div>
+          <div class="note-text" style="font-size: 12px;">Moderate ($0.33$) отделяет Dfns и Fordefi; Conservative ($0.17$) добавляет Ledger и Komainu.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 12: PAPER IDEA -->
+    <section class="slide pure-black" data-title="Статья: идея APS">
+      <img class="bg-art ring" src="assets/glass_ring.jpg" alt="">
+      <div class="section-label">NeurIPS 2020</div>
+      <div style="max-width: 670px; margin-top: 36px;">
+        <h2 class="title-lg">Адаптивные множества APS<br>вместо единого порога</h2>
+        <p class="subtitle" style="margin-top: 18px; max-width: 560px;">Romano, Sesia, Candès — Classification with Valid and Adaptive Coverage</p>
+        <div class="math" style="margin-top: 48px;">
+          $$E(x, y, u; \hat{\pi}) = \sum_{j < k} \hat{\pi}_{(j)}(x) + (1 - u)\,\hat{\pi}_{(k)}(x)$$
+        </div>
+        <p class="note-text" style="margin-top: 12px;">При $\hat{\pi} = \pi$ скор распределен равномерно на $[0, 1]$ условно при любом $x$</p>
+        <div class="grid-2" style="margin-top: 52px; gap: 40px; max-width: 600px;">
+          <div style="border-top: 1px solid var(--hairline); padding-top: 14px;">
+            <div style="font-size: 13px; font-weight: 400; color: var(--white);">Теорема 1 (SC-APS)</div>
+            <div class="note-text" style="margin-top: 8px;">$1 - \alpha \le P(Y \in \hat{C}) \le 1 - \alpha + \dfrac{1}{|I_2| + 1}$</div>
+          </div>
+          <div style="border-top: 1px solid var(--hairline); padding-top: 14px;">
+            <div style="font-size: 13px; font-weight: 400; color: var(--white);">Теорема 2 (CV+ / JK+)</div>
+            <div class="note-text" style="margin-top: 8px;">$P(Y \in \hat{C}) \ge 1 - 2\alpha$ (на практике $\ge 1 - \alpha$)</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 13: TABLE S1 -->
+    <section class="slide pure-black" data-title="Таблица S1">
+      <div class="section-label">Таблица S1</div>
+      <h2 class="title" style="margin-bottom: 40px;">CV+-APS удерживает условное покрытие</h2>
+      <div class="s1-table-wrap" id="s1-wrap">
+        <div class="col-slab" id="cv-slab"></div>
+        <table class="minimal s1" id="s1-table">
+          <thead>
+            <tr>
+              <th style="width: 30%;">Mice Protein ($n_{\mathrm{train}} = 500$)</th>
+              <th>SC-APS</th>
+              <th class="col-hl">CV+-APS</th>
+              <th>JK+-APS</th>
+              <th>CQC</th>
+              <th>CQC-RF</th>
+              <th>HCC</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>NNet, маргинальное</td><td>0.90</td><td class="col-hl">0.90</td><td>0.90</td><td>0.90</td><td>0.91</td><td>0.91</td></tr>
+            <tr><td>NNet, условное (WSC)</td><td>0.89</td><td class="col-hl">0.91</td><td>0.91</td><td>0.79</td><td>0.81</td><td>0.83</td></tr>
+            <tr><td>NNet, ср. размер | покр.</td><td>1.11</td><td class="col-hl">1.04</td><td>1.03</td><td>1.96</td><td>1.08</td><td>1.00</td></tr>
+            <tr><td>RFC, условное (WSC)</td><td>0.86</td><td class="col-hl">0.91</td><td>0.89</td><td>0.78</td><td>0.83</td><td>0.80</td></tr>
+            <tr><td>RFC, ср. размер | покр.</td><td>1.54</td><td class="col-hl">1.36</td><td>1.30</td><td>3.43</td><td>1.95</td><td>1.22</td></tr>
+            <tr><td>SVC, условное (WSC)</td><td>0.89</td><td class="col-hl">0.90</td><td>0.90</td><td>0.78</td><td>0.80</td><td>0.80</td></tr>
+            <tr><td>SVC, ср. размер | покр.</td><td>1.22</td><td class="col-hl">1.08</td><td>1.07</td><td>1.93</td><td>1.05</td><td>1.00</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note-text" style="margin-top: 36px; color: var(--dim);">Ограничения: рандомизация $u$ (риск $\emptyset$), вычислительная цена JK+ ($n$ обучений), требование обменяемости, калибровка базовой модели не проверялась.</p>
+    </section>
+
+    <!-- SLIDE 14: MINI-EXPERIMENT APS -->
+    <section class="slide" data-title="Мини-эксперимент">
+      <div class="section-label">Мини-эксперимент</div>
+      <h2 class="title">CV+-APS поднимает покрытие класса Bad</h2>
+      <div style="display:grid; grid-template-columns: 0.72fr 1.28fr; gap: 44px; align-items: center; margin-top: 40px; flex:1;">
+        <div style="display:flex; flex-direction:column; gap: 34px;">
+          <div>
+            <div class="note-text" style="margin-bottom: 8px;">Покрытие Bad ($\alpha = 0.10$, 40 запусков)</div>
+            <div class="kpi-val md" style="font-size: 32px; white-space: nowrap;">0.741 → 0.786 → <span style="color: var(--blue-ice);">0.821</span></div>
+            <div class="kpi-cap">HCC → SC-APS → CV+-APS</div>
+          </div>
+          <div style="border-top: 1px solid var(--hairline); padding-top: 16px;">
+            <div class="note-text">Доля множеств $\{0, 1\}$ (ручной аудит): $38\% \to 46.5\% \to 50.9\%$.</div>
+          </div>
+          <div style="border-top: 1px solid var(--hairline); padding-top: 16px;">
+            <div class="note-text">При $u = 0$ ($C = 2$) скор ошибок равен $1.0$ — вырождение в $\{0, 1\}$ для $100\%$ объектов.</div>
+          </div>
+        </div>
+        <div class="chart-bare"><img src="fig_dark/conformal_aps_vs_hcc.png" alt="APS vs HCC"></div>
+      </div>
+    </section>
+
+    <!-- SLIDE 15: CONCLUSIONS -->
+    <section class="slide pure-black" data-title="Итоги">
+      <div class="section-label">Итоги</div>
+      <div style="display:grid; grid-template-columns: 0.94fr 1.06fr; gap: 68px; flex:1; align-items: stretch; margin-top: 18px;">
+        <div style="display:flex; flex-direction:column; justify-content:space-between; padding-bottom: 36px;">
+          <h2 class="title-lg" style="margin-top: 28px;">Проверенные<br>результаты работы</h2>
+          <ul class="plain-list">
+            <li><strong>Теория и код с нуля:</strong> выведены 7 пунктов темы 4.5, 3 ручных примера и сверка со sklearn до $0.0\text{–}1.6\cdot 10^{-11}$.</li>
+            <li><strong>Ограничения:</strong> обменяемость во времени и всего 8 поставщиков без класса Avoid в InDan.</li>
+            <li><strong>Дальнейший шаг:</strong> поклассовый APS и флаг ручного аудита Hold в портале InDan.</li>
+          </ul>
+        </div>
+        <div class="bars-stage" style="align-self: flex-end; padding-bottom: 12px;">
+          <div class="bar-item">
+            <div class="bar-fill" style="height: 58%;"><span class="bar-number">−33%</span></div>
+            <div class="bar-label">Потери LogReg<br>порог $0.50 \to 1/6$</div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-fill" style="height: 92%;"><span class="bar-number">10×</span></div>
+            <div class="bar-label">Log-loss GaussianNB<br>после Platt</div>
+          </div>
+          <div class="bar-item">
+            <div class="bar-fill" style="height: 76%;"><span class="bar-number">+8 п.п.</span></div>
+            <div class="bar-label">Покрытие Bad<br>CV+-APS vs HCC</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<!-- Quiet navigation UI -->
+<div id="nav-ui">
+  <span id="counter">1 / 15</span>
+  <button class="nav-ctrl" id="btn-ov" title="Обзор (O)">Сетка</button>
+  <button class="nav-ctrl" id="btn-fs" title="Экран (F)">⛶</button>
+  <button class="nav-ctrl" id="btn-prev" title="Назад (←)">‹</button>
+  <button class="nav-ctrl" id="btn-next" title="Вперед (→)">›</button>
+</div>
+<div id="progress"><div id="progress-fill"></div></div>
+
+<div id="overview">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <h2 class="title" style="font-size:26px;">Обзор слайдов</h2>
+    <button class="nav-ctrl" id="ov-close" style="font-size:13px;">Закрыть</button>
+  </div>
+  <div id="ov-grid"></div>
+</div>
+
+<script>
+(() => {
+  const deck = document.getElementById('deck');
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const fill = document.getElementById('progress-fill');
+  const counter = document.getElementById('counter');
+  const overview = document.getElementById('overview');
+  const ovGrid = document.getElementById('ov-grid');
+  let idx = 0;
+
+  function scaleDeck() {
+    const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    deck.style.transform = `scale(${s})`;
+  }
+
+  function positionColumnSlab() {
+    const wrap = document.getElementById('s1-wrap');
+    const slab = document.getElementById('cv-slab');
+    const th = document.querySelector('#s1-table th.col-hl');
+    if (!wrap || !slab || !th) return;
+    const wr = wrap.getBoundingClientRect();
+    const tr = th.getBoundingClientRect();
+    if (wr.width === 0) return;
+    const scale = wr.width / wrap.offsetWidth || 1;
+    slab.style.left = `${(tr.left - wr.left) / scale}px`;
+    slab.style.width = `${tr.width / scale}px`;
+  }
+
+  function render() {
+    slides.forEach((sl, i) => sl.classList.toggle('active', i === idx));
+    fill.style.width = `${((idx + 1) / slides.length) * 100}%`;
+    counter.textContent = `${idx + 1} / ${slides.length}`;
+    Array.from(ovGrid.children).forEach((el, i) => el.classList.toggle('curr', i === idx));
+    history.replaceState(null, '', `#${idx + 1}`);
+    requestAnimationFrame(positionColumnSlab);
+  }
+
+  function go(n) {
+    idx = Math.max(0, Math.min(slides.length - 1, n));
+    render();
+  }
+
+  slides.forEach((sl, i) => {
+    const item = document.createElement('div');
+    item.className = 'ov-item';
+    item.innerHTML = `<div class="ov-num">${String(i + 1).padStart(2, '0')}</div>
+      <div class="ov-ttl">${sl.dataset.title || ''}</div>`;
+    item.onclick = () => { go(i); overview.classList.remove('open'); };
+    ovGrid.appendChild(item);
+  });
+
+  document.getElementById('btn-prev').onclick = () => go(idx - 1);
+  document.getElementById('btn-next').onclick = () => go(idx + 1);
+  document.getElementById('btn-ov').onclick = () => overview.classList.toggle('open');
+  document.getElementById('ov-close').onclick = () => overview.classList.remove('open');
+  document.getElementById('btn-fs').onclick = () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); go(idx + 1); }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(idx - 1); }
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(slides.length - 1);
+    else if (e.key.toLowerCase() === 'o') overview.classList.toggle('open');
+    else if (e.key.toLowerCase() === 'f') document.getElementById('btn-fs').click();
+    else if (e.key === 'Escape') { overview.classList.remove('open'); }
+  });
+
+  const h = parseInt((location.hash || '').slice(1), 10);
+  if (!Number.isNaN(h) && h >= 1 && h <= slides.length) idx = h - 1;
+
+  window.addEventListener('resize', () => { scaleDeck(); positionColumnSlab(); });
+  scaleDeck();
+  render();
+
+  let mathDone = false;
+  function initMath() {
+    if (mathDone || typeof renderMathInElement !== 'function') return;
+    mathDone = true;
+    renderMathInElement(document.body, {
+      delimiters: [
+        { left: '$$', right: '$$', display: true },
+        { left: '$', right: '$', display: false }
+      ],
+      throwOnError: false
+    });
+    requestAnimationFrame(positionColumnSlab);
+  }
+  window.addEventListener('DOMContentLoaded', initMath);
+  window.addEventListener('load', () => { initMath(); positionColumnSlab(); });
+  initMath();
+
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(positionColumnSlab);
+  }
+  setTimeout(positionColumnSlab, 250);
+})();
+</script>
+</body>
+</html>
